@@ -13,6 +13,8 @@
 #include <QByteArray>
 #include <QImage>
 #include <QImageIOPlugin>
+#include <libheif/heif.h>
+#include <memory>
 
 class HEIFHandler_Initializer
 {
@@ -56,6 +58,23 @@ public:
     static bool isSupportedJPEG(const QByteArray &header);
 
 private:
+    template<auto fn>
+    struct HeifDeleter {
+        template<typename T>
+        constexpr void operator()(T *arg) const
+        {
+            fn(arg);
+        }
+    };
+
+    using HeifContextPtr = std::unique_ptr<heif_context, HeifDeleter<heif_context_free>>;
+    using HeifDecodingOptionsPtr = std::unique_ptr<heif_decoding_options, HeifDeleter<heif_decoding_options_free>>;
+    using HeifEncoderPtr = std::unique_ptr<heif_encoder, HeifDeleter<heif_encoder_release>>;
+    using HeifEncodingOptionsPtr = std::unique_ptr<heif_encoding_options, HeifDeleter<heif_encoding_options_free>>;
+    using HeifImagePtr = std::unique_ptr<heif_image, HeifDeleter<heif_image_release>>;
+    using HeifImageHandlePtr = std::unique_ptr<heif_image_handle, HeifDeleter<heif_image_handle_release>>;
+    using HeifColorProfileNCLXPtr = std::unique_ptr<heif_color_profile_nclx, HeifDeleter<heif_nclx_color_profile_free>>;
+
     bool ensureParsed() const;
     bool ensureDecoder();
 
@@ -75,14 +94,14 @@ private:
      * Read the transform_mirror and transform_rotation_ccw properties and set \a m_orientation
      * \return True on success, otherwise false.
      */
-    bool read_orientation_helper(void *heif_handle, const void *heif_ctx);
+    bool read_orientation_helper(const heif_image_handle *handle, const heif_context *ctx);
 
     /*!
      * \brief read_crop
      * Read the crop information.
      * \return True on success, otherwise false.
      */
-    bool read_crop(void *heif_handle, const void *heif_ctx, const QSize &size, QRect &crop);
+    bool read_crop(const heif_image_handle *handle, const heif_context *ctx, const QSize &size, QRect &crop) const;
 
     static const HEIFHandler_Initializer &initOnce_HeifLib();
 };
