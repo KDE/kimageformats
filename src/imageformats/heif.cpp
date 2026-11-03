@@ -533,10 +533,15 @@ bool HEIFHandler::write(const QImage &image)
     return true;
 }
 
-bool HEIFHandler::read_orientation_helper(const heif_image_handle *handle, const heif_context *ctx)
+std::optional<quint16> HEIFHandler::exifOrientation(const heif_image_handle *handle, const heif_context *ctx) const
 {
+#ifdef HEIF_DISABLE_QT_TRANSFORMATION
+    Q_UNUSED(handle);
+    Q_UNUSED(ctx);
+    return std::nullopt;
+#else
     if (handle == nullptr || ctx == nullptr) {
-        return false;
+        return std::nullopt;
     }
     auto item_id = heif_image_handle_get_item_id(handle);
 
@@ -546,7 +551,7 @@ bool HEIFHandler::read_orientation_helper(const heif_image_handle *handle, const
     if (heif_item_get_properties_of_type(ctx, item_id, heif_item_property_type_transform_mirror, &mir_id, 1) > 0) {
         mirror = heif_item_get_property_transform_mirror(ctx, item_id, mir_id);
         if (mirror == heif_transform_mirror_direction::heif_transform_mirror_direction_invalid)
-            return false;
+            return std::nullopt;
     }
 
     int rotation_ccw = -1;
@@ -554,12 +559,11 @@ bool HEIFHandler::read_orientation_helper(const heif_image_handle *handle, const
     if (heif_item_get_properties_of_type(ctx, item_id, heif_item_property_type_transform_rotation, &rot_id, 1) > 0) {
         rotation_ccw = heif_item_get_property_transform_rotation_ccw(ctx, item_id, rot_id);
         if (rotation_ccw == -1)
-            return false;
+            return std::nullopt;
     }
 
     if (rotation_ccw == -1 && mirror == heif_transform_mirror_direction::heif_transform_mirror_direction_invalid) {
-        m_orientation = 0;
-        return true;
+        return 0;
     }
 
     // The rotation is applied first, then the mirroring (the order required by MIAF)
@@ -568,99 +572,87 @@ bool HEIFHandler::read_orientation_helper(const heif_image_handle *handle, const
     case 0:
         switch (mirror) {
         case heif_transform_mirror_direction::heif_transform_mirror_direction_horizontal:
-            m_orientation = 2;
-            break;
+            return 2;
         case heif_transform_mirror_direction::heif_transform_mirror_direction_vertical:
-            m_orientation = 4;
-            break;
+            return 4;
         default:
-            m_orientation = 1;
-            break;
+            return 1;
         }
-        break;
     case 90:
         switch (mirror) {
         case heif_transform_mirror_direction::heif_transform_mirror_direction_horizontal:
-            m_orientation = 7;
-            break;
+            return 7;
         case heif_transform_mirror_direction::heif_transform_mirror_direction_vertical:
-            m_orientation = 5;
-            break;
+            return 5;
         default:
-            m_orientation = 8;
-            break;
+            return 8;
         }
-        break;
     case 180:
         switch (mirror) {
         case heif_transform_mirror_direction::heif_transform_mirror_direction_horizontal:
-            m_orientation = 4;
-            break;
+            return 4;
         case heif_transform_mirror_direction::heif_transform_mirror_direction_vertical:
-            m_orientation = 2;
-            break;
+            return 2;
         default:
-            m_orientation = 3;
-            break;
+            return 3;
         }
-        break;
     case 270:
         switch (mirror) {
         case heif_transform_mirror_direction::heif_transform_mirror_direction_horizontal:
-            m_orientation = 5;
-            break;
+            return 5;
         case heif_transform_mirror_direction::heif_transform_mirror_direction_vertical:
-            m_orientation = 7;
-            break;
+            return 7;
         default:
-            m_orientation = 6;
-            break;
+            return 6;
         }
-        break;
     default:
         // let libheif apply the transformations
-        return false;
+        return std::nullopt;
     }
-
-    return true;
+#endif
 }
 
-bool HEIFHandler::read_crop(const heif_image_handle *handle, const heif_context *ctx, const QSize &size, QRect &crop) const
+QRect HEIFHandler::cropRect(const heif_image_handle *handle, const heif_context *ctx, const QSize &size) const
 {
     if (handle == nullptr || ctx == nullptr) {
-        return false;
+        return {};
     }
     auto item_id = heif_image_handle_get_item_id(handle);
 
     heif_property_id crop_id;
-    if (heif_item_get_properties_of_type(ctx, item_id, heif_item_property_type_transform_crop, &crop_id, 1) > 0) {
-        int l = 0, t = 0, r = 0, b = 0;
-        heif_item_get_property_transform_crop_borders(ctx, item_id, crop_id, size.width(), size.height(), &l, &t, &r, &b);
-
-        if (l >= size.width() || r >= size.width() || t >= size.height() || b >= size.height()) {
-            qCWarning(LOG_HEIFPLUGIN) << "Invalid crop values: left=" << l << "top=" << t << "right=" << r << "bottom=" << b;
-        }
-        if (l < 0) {
-            l = 0;
-        }
-        if (t < 0) {
-            t = 0;
-        }
-        if (r < 0) {
-            r = 0;
-        }
-        if (b < 0) {
-            b = 0;
-        }
-        if (l == 0 && t == 0 && r == 0 && b == 0) {
-            // no cropping needed
-            return false;
-        }
-        crop = QRect(QPoint(l, t), size - QSize(l + r, t + b));
-        return crop.isValid();
+    if (heif_item_get_properties_of_type(ctx, item_id, heif_item_property_type_transform_crop, &crop_id, 1) < 1) {
+        // no crop present
+        return {};
     }
 
-    return false;
+    int l = 0, t = 0, r = 0, b = 0;
+    heif_item_get_property_transform_crop_borders(ctx, item_id, crop_id, size.width(), size.height(), &l, &t, &r, &b);
+
+    if (l >= size.width() || r >= size.width() || t >= size.height() || b >= size.height()) {
+        qCWarning(LOG_HEIFPLUGIN) << "Invalid crop values: left=" << l << "top=" << t << "right=" << r << "bottom=" << b;
+    }
+    if (l < 0) {
+        l = 0;
+    }
+    if (t < 0) {
+        t = 0;
+    }
+    if (r < 0) {
+        r = 0;
+    }
+    if (b < 0) {
+        b = 0;
+    }
+    if (l == 0 && t == 0 && r == 0 && b == 0) {
+        // no cropping needed
+        return {};
+    }
+    const QRect crop(QPoint(l, t), size - QSize(l + r, t + b));
+    if (crop.isValid()) {
+        return crop;
+    }
+
+    return {};
 }
 
 bool HEIFHandler::isSupportedBMFFType(const QByteArray &header)
@@ -922,15 +914,13 @@ bool HEIFHandler::ensureDecoder()
         return false;
     }
 
-    bool ignore_transformations = false;
+    const std::optional<quint16> orientation = exifOrientation(handle.get(), ctx.get());
+    m_orientation = orientation.value_or(0);
+
     const HeifDecodingOptionsPtr decoderOptions(heif_decoding_options_alloc());
 
     decoderOptions->strict_decoding = 1;
-#ifdef HEIF_DISABLE_QT_TRANSFORMATION
-    decoderOptions->ignore_transformations = ignore_transformations;
-#else
-    decoderOptions->ignore_transformations = ignore_transformations = read_orientation_helper(handle.get(), ctx.get());
-#endif
+    decoderOptions->ignore_transformations = orientation.has_value();
 
     heif_image *rawImage = nullptr;
     err = heif_decode_image(handle.get(), &rawImage, heif_colorspace_RGB, chroma, decoderOptions.get());
@@ -1173,10 +1163,11 @@ bool HEIFHandler::ensureDecoder()
         break;
     }
 
-    if (ignore_transformations) {
-        QRect crop_rect;
-        if (read_crop(handle.get(), ctx.get(), m_current_image.size(), crop_rect))
-            m_current_image = m_current_image.copy(crop_rect);
+    if (orientation.has_value()) {
+        const QRect crop = cropRect(handle.get(), ctx.get(), m_current_image.size());
+        if (crop.isValid()) {
+            m_current_image = m_current_image.copy(crop);
+        }
     }
 
     heif_color_profile_type profileType = heif_image_handle_get_color_profile_type(handle.get());

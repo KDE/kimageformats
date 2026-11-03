@@ -15,6 +15,7 @@
 #include <QImageIOPlugin>
 #include <libheif/heif.h>
 #include <memory>
+#include <optional>
 
 class HEIFHandler_Initializer
 {
@@ -90,18 +91,18 @@ private:
     quint16 m_orientation;
 
     /*!
-     * \brief heif_orientation_helper
-     * Read the transform_mirror and transform_rotation_ccw properties and set \a m_orientation
-     * \return True on success, otherwise false.
+     * \brief exifOrientation
+     * Reads the transform_mirror and transform_rotation_ccw properties and converts them to an EXIF orientation for Qt to apply.
+     * \return orientation for Qt to apply, otherwise \c std::nullopt if libheif should handle transformation.
      */
-    bool read_orientation_helper(const heif_image_handle *handle, const heif_context *ctx);
+    std::optional<quint16> exifOrientation(const heif_image_handle *handle, const heif_context *ctx) const;
 
     /*!
-     * \brief read_crop
-     * Read the crop information.
-     * \return True on success, otherwise false.
+     * \brief cropRect
+     * Reads the crop information and converts it to a QRect.
+     * \return crop rect, otherwise an invalid QRect if there's no crop.
      */
-    bool read_crop(const heif_image_handle *handle, const heif_context *ctx, const QSize &size, QRect &crop) const;
+    QRect cropRect(const heif_image_handle *handle, const heif_context *ctx, const QSize &size) const;
 
     static const HEIFHandler_Initializer &initOnce_HeifLib();
 };
