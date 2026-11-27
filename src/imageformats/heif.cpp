@@ -57,15 +57,31 @@ Q_LOGGING_CATEGORY(LOG_HEIFPLUGIN, "kf.imageformats.plugins.heif", QtWarningMsg)
 #define HEIF_MAX_IMAGE_HEIGHT HEIF_MAX_IMAGE_WIDTH
 #endif
 
-size_t HEIFHandler::m_initialized_count = 0;
-bool HEIFHandler::m_plugins_queried = false;
-bool HEIFHandler::m_heif_decoder_available = false;
-bool HEIFHandler::m_heif_encoder_available = false;
-bool HEIFHandler::m_hej2_decoder_available = false;
-bool HEIFHandler::m_hej2_encoder_available = false;
-bool HEIFHandler::m_avci_decoder_available = false;
-bool HEIFHandler::m_avci_encoder_available = false;
-bool HEIFHandler::m_jpeg_decoder_available = false;
+HEIFHandler_Initializer::HEIFHandler_Initializer()
+{
+    heif_init(nullptr);
+
+    m_heif_encoder_available = heif_have_encoder_for_format(heif_compression_HEVC);
+    m_heif_decoder_available = heif_have_decoder_for_format(heif_compression_HEVC);
+    m_hej2_decoder_available = heif_have_decoder_for_format(heif_compression_JPEG2000);
+    m_hej2_encoder_available = heif_have_encoder_for_format(heif_compression_JPEG2000);
+#if LIBHEIF_HAVE_VERSION(1, 19, 6)
+    m_avci_decoder_available = heif_have_decoder_for_format(heif_compression_AVC);
+#else
+    m_avci_decoder_available = false;
+#endif
+#if LIBHEIF_HAVE_VERSION(1, 21, 0)
+    m_avci_encoder_available = heif_have_encoder_for_format(heif_compression_AVC);
+#else
+    m_avci_encoder_available = false;
+#endif
+    m_jpeg_decoder_available = heif_have_decoder_for_format(heif_compression_JPEG);
+}
+
+HEIFHandler_Initializer::~HEIFHandler_Initializer()
+{
+    heif_deinit();
+}
 
 /*!
  * \brief create_heif_reader_for_qiodevice
@@ -152,6 +168,7 @@ HEIFHandler::HEIFHandler()
     , m_quality(100)
     , m_orientation(0)
 {
+    HEIFHandler::initOnce_HeifLib();
 }
 
 bool HEIFHandler::canRead() const
@@ -211,17 +228,6 @@ bool HEIFHandler::write(const QImage &image)
         return false;
     }
 
-    startHeifLib();
-
-    bool success = write_helper(image);
-
-    finishHeifLib();
-
-    return success;
-}
-
-bool HEIFHandler::write_helper(const QImage &image)
-{
     int save_depth; // 8 or 10bit per channel
     QImage::Format tmpformat; // format for temporary image
     const bool save_alpha = image.hasAlphaChannel();
@@ -859,11 +865,7 @@ bool HEIFHandler::ensureParsed() const
 
     HEIFHandler *that = const_cast<HEIFHandler *>(this);
 
-    startHeifLib();
-
     bool success = that->ensureDecoder();
-
-    finishHeifLib();
 
     return success;
 }
@@ -1418,111 +1420,44 @@ bool HEIFHandler::ensureDecoder()
 
 bool HEIFHandler::isHeifDecoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_heif_decoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_heif_decoder_available;
 }
 
 bool HEIFHandler::isHeifEncoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_heif_encoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_heif_encoder_available;
 }
 
 bool HEIFHandler::isHej2DecoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_hej2_decoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_hej2_decoder_available;
 }
 
 bool HEIFHandler::isHej2EncoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_hej2_encoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_hej2_encoder_available;
 }
 
 bool HEIFHandler::isAVCIDecoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_avci_decoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_avci_decoder_available;
 }
 
 bool HEIFHandler::isAVCIEncoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_avci_encoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_avci_encoder_available;
 }
 
 bool HEIFHandler::isJPEGDecoderAvailable()
 {
-    HEIFHandler::queryHeifLib();
-
-    return m_jpeg_decoder_available;
+    return HEIFHandler::initOnce_HeifLib().m_jpeg_decoder_available;
 }
 
-void HEIFHandler::queryHeifLib()
+const HEIFHandler_Initializer &HEIFHandler::initOnce_HeifLib()
 {
-    QMutexLocker locker(&getHEIFHandlerMutex());
-
-    if (!m_plugins_queried) {
-        if (m_initialized_count == 0) {
-            heif_init(nullptr);
-        }
-
-        m_heif_encoder_available = heif_have_encoder_for_format(heif_compression_HEVC);
-        m_heif_decoder_available = heif_have_decoder_for_format(heif_compression_HEVC);
-        m_hej2_decoder_available = heif_have_decoder_for_format(heif_compression_JPEG2000);
-        m_hej2_encoder_available = heif_have_encoder_for_format(heif_compression_JPEG2000);
-#if LIBHEIF_HAVE_VERSION(1, 19, 6)
-        m_avci_decoder_available = heif_have_decoder_for_format(heif_compression_AVC);
-#endif
-#if LIBHEIF_HAVE_VERSION(1, 21, 0)
-        m_avci_encoder_available = heif_have_encoder_for_format(heif_compression_AVC);
-#endif
-        m_jpeg_decoder_available = heif_have_decoder_for_format(heif_compression_JPEG);
-
-        m_plugins_queried = true;
-
-        if (m_initialized_count == 0) {
-            heif_deinit();
-        }
-    }
-}
-
-void HEIFHandler::startHeifLib()
-{
-    QMutexLocker locker(&getHEIFHandlerMutex());
-
-    if (m_initialized_count == 0) {
-        heif_init(nullptr);
-    }
-
-    m_initialized_count++;
-}
-
-void HEIFHandler::finishHeifLib()
-{
-    QMutexLocker locker(&getHEIFHandlerMutex());
-
-    if (m_initialized_count == 0) {
-        return;
-    }
-
-    m_initialized_count--;
-    if (m_initialized_count == 0) {
-        heif_deinit();
-    }
-}
-
-QMutex &HEIFHandler::getHEIFHandlerMutex()
-{
-    static QMutex heif_handler_mutex;
-    return heif_handler_mutex;
+    // initialize libheif resources once (must remain static)
+    static const HEIFHandler_Initializer initializer;
+    return initializer;
 }
 
 QImageIOPlugin::Capabilities HEIFPlugin::capabilities(QIODevice *device, const QByteArray &format) const
