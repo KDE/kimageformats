@@ -2,4 +2,43 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 @PACKAGE_INIT@
-# empty, because this is plugins for Qt instead of a library to link against
+
+# Verify that any requested imageformat plugins (e.g. COMPONENTS JXL) are
+# actually installed at runtime in the Qt imageformats plugin directory.
+function(_kf6_imageformats_check_components config_dir)
+    file(GLOB plugin_lists "${config_dir}/KF6ImageFormatsPlugins*.cmake")
+    foreach(plugin_list IN LISTS plugin_lists)
+        include("${plugin_list}")
+    endforeach()
+
+    set(plugin_dir "@PACKAGE_KDE_INSTALL_QTPLUGINDIR@/imageformats")
+    set(missing_components)
+
+    foreach(comp IN LISTS KF6ImageFormats_FIND_COMPONENTS)
+        string(TOLOWER "${comp}" comp_lower)
+        set(found FALSE)
+        foreach(file IN LISTS KF6ImageFormats_plugin_files_${comp_lower})
+            if(EXISTS "${plugin_dir}/${file}")
+                set(found TRUE)
+                break()
+            endif()
+        endforeach()
+        set(KF6ImageFormats_${comp}_FOUND ${found} PARENT_SCOPE)
+        if(NOT found AND KF6ImageFormats_FIND_REQUIRED_${comp})
+            list(APPEND missing_components "${comp}")
+        endif()
+    endforeach()
+
+    if(missing_components)
+        string(JOIN ", " missing_str ${missing_components})
+        set(KF6ImageFormats_NOT_FOUND_MESSAGE
+            "The following required KF6ImageFormats runtime plugins were not found in ${plugin_dir}: ${missing_str}"
+            PARENT_SCOPE)
+    endif()
+endfunction()
+
+if(KF6ImageFormats_FIND_COMPONENTS)
+    _kf6_imageformats_check_components("${CMAKE_CURRENT_LIST_DIR}")
+endif()
+
+check_required_components(KF6ImageFormats)

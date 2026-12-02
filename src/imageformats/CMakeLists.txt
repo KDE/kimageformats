@@ -29,6 +29,7 @@ function(kimageformats_add_plugin plugin)
     endif()
 
     install(TARGETS ${plugin} DESTINATION ${KDE_INSTALL_QTPLUGINDIR}/imageformats)
+    set_property(GLOBAL APPEND PROPERTY KIMAGEFORMATS_PLUGINS "${plugin}")
 endfunction()
 
 ##################################

@@ -128,11 +128,31 @@ configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/KF6ImageFormatsConfig.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/KF6ImageFormatsConfig.cmake"
     INSTALL_DESTINATION "${CMAKECONFIG_INSTALL_DIR}"
+    PATH_VARS KDE_INSTALL_QTPLUGINDIR
+)
+
+get_property(kimg_plugins GLOBAL PROPERTY KIMAGEFORMATS_PLUGINS)
+set(kimg_plugins_content "# Generated list of built KF6ImageFormats plugin filenames\n")
+foreach(kimg_plugin IN LISTS kimg_plugins)
+    string(REGEX REPLACE "^kimg_" "" kimg_format "${kimg_plugin}")
+    string(APPEND kimg_plugins_content
+        "list(APPEND KF6ImageFormats_plugin_files_${kimg_format} \"$<TARGET_FILE_NAME:${kimg_plugin}>\")\n")
+endforeach()
+
+if(CMAKE_CONFIGURATION_TYPES)
+    set(kimg_plugins_file "${CMAKE_CURRENT_BINARY_DIR}/KF6ImageFormatsPlugins-$<CONFIG>.cmake")
+else()
+    set(kimg_plugins_file "${CMAKE_CURRENT_BINARY_DIR}/KF6ImageFormatsPlugins.cmake")
+endif()
+file(GENERATE
+    OUTPUT "${kimg_plugins_file}"
+    CONTENT "${kimg_plugins_content}"
 )
 
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/KF6ImageFormatsConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/KF6ImageFormatsConfigVersion.cmake"
+  "${kimg_plugins_file}"
   DESTINATION "${CMAKECONFIG_INSTALL_DIR}"
   COMPONENT Devel
 )
