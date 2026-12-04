@@ -486,15 +486,14 @@ plugin:
 
 ### The JXR plugin
 
-**This plugin is disabled by default. It can be enabled by settings
-`KIMAGEFORMATS_WITH_KNOWN_CRASHES_JXR` to `ON` in your cmake options.**
+**This plugin can be disabled by settings
+`KIMAGEFORMATS_ENABLE_JXR` to `OFF` in your cmake options.**
 
 > [!caution]
-> The plugin disabled by default due to security issues in [jxrlib](https://github.com/4creators/jxrlib): 
-> the upstream jxrlib is dead and there is no "hope" they will fix the issues.
+> The upstream [jxrlib](https://github.com/4creators/jxrlib) is dead and there is no "hope" they will fix the issues.
 >
-> **You should not enable it unless you know what you are doing.**
-
+> **If you are using this version of the library, disable the plugin.**
+>
 > [!note]
 > Security issues in the jxrlib discovered by the [KImageFormats OSS-Fuzz project](https://github.com/google/oss-fuzz/tree/master/projects/kimageformats) 
 > should be fixed in this [jxrlib fork](https://github.com/mircomir/jxrlib).
