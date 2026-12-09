@@ -27,7 +27,7 @@ apt-get update && \
 pip install cmake
 
 git clone --depth 1 https://github.com/madler/zlib.git
-git clone --depth 1 -b v1.5.7 https://github.com/facebook/zstd.git
+git clone --depth 1 -b v1.6.0 https://github.com/facebook/zstd.git
 wget https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
 git clone --depth 1 https://github.com/tukaani-project/xz.git
 git clone --depth 1 --branch=RB-3.5 https://github.com/AcademySoftwareFoundation/openexr.git
