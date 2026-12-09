@@ -103,6 +103,7 @@ endif()
 add_feature_info(LibJXR LibJXR_FOUND "required for the QImage plugin for JPEG XR images")
 
 option(KIMAGEFORMATS_EXPOSE_LIBVER "Store the version of the underlying library in the image metadata" OFF)
+option(KIMAGEFORMATS_VERSION_INFO "Bundle VERSION INFO into .dll files (Windows only)" ON)
 
 ecm_set_disabled_deprecation_versions(
     QT 6.11.0
