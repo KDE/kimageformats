@@ -3536,8 +3536,18 @@ QByteArray RBODChunk::strideRead(QIODevice *d, qint32 y, const RGHDChunk *header
             if (_readBuffer.isEmpty()) {
                 auto size = nextPos - d->pos();
                 if (size < kMaxQVectorSize) {
+                    // Bound the decompression to the expected image size
+                    // (readSize * height): qSafeUncompress() rejects a
+                    // stream that declares or produces more than that,
+                    // and any failure shows up as an empty result.
+                    const auto maximumExpectedSize = qint64(readSize) * qint64(header->height());
+
                     // I have no control over qUncompress() so, I have to decompress the whole chunk
-                    _readBuffer = qUncompress(deviceRead(d, size));
+                    _readBuffer = qSafeUncompress(deviceRead(d, size), maximumExpectedSize);
+                    if (_readBuffer.isEmpty()) {
+                        qCDebug(LOG_IFFPLUGIN) << "RBODChunk::strideRead(): invalid data for" << maximumExpectedSize << "bytes image";
+                        return {};
+                    }
                     // Reset the position to avoid falling into the `d->pos() < nextPos` check
                     seek(d, 0);
                 }

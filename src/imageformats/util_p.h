@@ -10,6 +10,7 @@
 
 #include <limits>
 
+#include <QByteArray>
 #include <QIODevice>
 #include <QImage>
 #include <QImageIOHandler>
@@ -82,6 +83,95 @@
 
 // QList uses some extra space for stuff, hence the 32 here suggested by Thiago Macieira
 static constexpr int kMaxQVectorSize = std::numeric_limits<int>::max() - 32;
+
+/*!
+ * \brief qSafeUncompress
+ * A size-bounded version of qUncompress(): decompresses \a data, but
+ * returns an empty array if the stream would allocate more than the
+ * limit of decompressed data. qUncompress() preallocates up to the
+ * 4-byte big-endian size prefix and grows the buffer to fit the
+ * stream, so the declared prefix and the compressed input (which can
+ * be up to about 1% larger than the output for incompressible data)
+ * are kept within the limit as well (decompression bomb).
+ *
+ * The limit is \a maxOutputSize clamped to kMaxQVectorSize; 0 selects
+ * the default limit, the maximum expansion this input can ever
+ * produce (a deflate stream expands at most 1032 bytes per input
+ * byte).
+ *
+ * \param data The compressed data, as produced by qCompress(). The
+ *             maximum allowed size is the user's allocation budget
+ *             (QImageReader::allocationLimit() in MiB, clamped to
+ *             kMaxQVectorSize) divided by the worst-case expansion
+ *             factor (1032), so that the decompressed data (and the
+ *             memory allocated by qUncompress()) stays within the
+ *             budget; in any case the limit is never below 256 KiB
+ *             (inputs up to that size are always accepted, whatever
+ *             the user's budget), and with an unlimited budget (0) it
+ *             defaults to kMaxQVectorSize / 1032 (about 2 MiB).
+ * \param maxOutputSize The maximum expected size of the decompressed
+ *                      data; 0 selects the default limit (the maximum
+ *                      expansion the input can produce, capped at
+ *                      kMaxQVectorSize).
+ * \return The decompressed data, or an empty array if the size of
+ *         \a data exceeds the limit documented above, \a maxOutputSize
+ *         is negative, \a data is shorter than the 4-byte prefix, or
+ *         the declared or actual size exceeds the limit.
+ */
+inline QByteArray qSafeUncompress(const QByteArray &data, qint64 maxOutputSize)
+{
+    // The input buffer size must be small enough not to exceed the maximum
+    // allocatable memory set by the user. A deflate stream expands at most
+    // 1032 bytes per input byte (258 output bytes per 2-bit
+    // <length-258, distance-1> symbol, RFC 1951).
+    auto maxUserBytes = qMin<qint64>(qint64(QImageReader::allocationLimit()) * 1024 * 1024, kMaxQVectorSize) / 1032;
+    // When 'QImageReader::allocationLimit' is 0, it means there is no memory limit.
+    if (maxUserBytes < 1) {
+        maxUserBytes = kMaxQVectorSize / 1032;
+    }
+    // In any case, I guarantee that I will function with inputs of up to 256 KiB,
+    // regardless of what the user requests.
+    maxUserBytes = qMax<qint64>(maxUserBytes, 256 * 1024);
+    if (data.size() > maxUserBytes) {
+        return {};
+    }
+
+    // Default limit (0): the maximum this input can ever produce, capped
+    // at 'kMaxQVectorSize'.
+    if (maxOutputSize == 0) {
+        maxOutputSize = qint64(data.size()) * 1032;
+    }
+    maxOutputSize = qMin<qint64>(kMaxQVectorSize, maxOutputSize);
+
+    if (maxOutputSize < 0) {
+        return {};
+    }
+
+    if (data.size() < 4) {
+        return {};
+    }
+
+    // qCompress() stores the uncompressed size as a 4-byte big-endian
+    // prefix: read it byte by byte.
+    quint32 declaredSize = 0;
+    for (auto i = 0; i < 4; ++i) {
+        declaredSize = (declaredSize << 8) | quint8(data[i]);
+    }
+
+    // zlib can make the compressed stream up to about 1% larger than
+    // the data it compresses; small streams pay a fixed overhead,
+    // hence the 64 KiB floor
+    const auto maxInputSize = maxOutputSize + qMax<qint64>(maxOutputSize / 100, 64 * 1024);
+    if (qint64(declaredSize) > maxOutputSize || qint64(data.size()) > maxInputSize) {
+        return {};
+    }
+
+    auto out = qUncompress(data);
+    if (qint64(out.size()) > maxOutputSize) {
+        return {};
+    }
+    return out;
+}
 
 /*!
  * \brief The ImageInitToZero enum
