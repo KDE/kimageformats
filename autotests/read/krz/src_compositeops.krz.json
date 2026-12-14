@@ -1,0 +1,7 @@
+[
+    {
+        "fileName" : "src_compositeops.png",
+        "fuzziness" : 12,
+        "description" : "QPainter's composition modes are close to Kritas, but not the same."
+    }
+]
