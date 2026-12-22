@@ -1,0 +1,7 @@
+[
+    {
+        "fileName" : "src_mask.png",
+        "fuzziness" : 2,
+        "description" : "Rounding differences from compositing the masks."
+    }
+]

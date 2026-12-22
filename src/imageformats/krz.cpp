@@ -68,26 +68,45 @@ QPainter::CompositionMode layerCompositionMode(const QString &compositeop)
 
     // clang-format off
     QMap<QString, QPainter::CompositionMode> table {
-        {QStringLiteral("normal"),         QPainter::CompositionMode_SourceOver},
-        {QStringLiteral("add"),            QPainter::CompositionMode_Plus},
-        {QStringLiteral("burn"),           QPainter::CompositionMode_ColorBurn},
-        {QStringLiteral("color"),          QPainter::CompositionMode_SourceOver},
-        {QStringLiteral("dodge"),          QPainter::CompositionMode_ColorDodge},
-        {QStringLiteral("darken"),         QPainter::CompositionMode_Darken},
-        {QStringLiteral("divide"),         QPainter::CompositionMode_SourceOver},
-        {QStringLiteral("erase"),          QPainter::CompositionMode_DestinationOut},
-        {QStringLiteral("lighten"),        QPainter::CompositionMode_Lighten},
-        {QStringLiteral("luminize"),       QPainter::CompositionMode_SourceOver},
-        {QStringLiteral("multiply"),       QPainter::CompositionMode_Multiply},
-        {QStringLiteral("overlay"),        QPainter::CompositionMode_Overlay},
-        {QStringLiteral("saturation"),     QPainter::CompositionMode_SourceOver},
-        {QStringLiteral("screen"),         QPainter::CompositionMode_Screen},
-        {QStringLiteral("soft_light_svg"), QPainter::CompositionMode_SoftLight}
+        {QStringLiteral("normal"),           QPainter::CompositionMode_SourceOver},
+        {QStringLiteral("add"),              QPainter::CompositionMode_Plus},
+        {QStringLiteral("burn"),             QPainter::CompositionMode_ColorBurn},
+        {QStringLiteral("color"),            QPainter::CompositionMode_SourceOver},
+        {QStringLiteral("dodge"),            QPainter::CompositionMode_ColorDodge},
+        {QStringLiteral("darken"),           QPainter::CompositionMode_Darken},
+        {QStringLiteral("divide"),           QPainter::CompositionMode_SourceOver},
+        {QStringLiteral("erase"),            QPainter::CompositionMode_DestinationOut},
+        {QStringLiteral("lighten"),          QPainter::CompositionMode_Lighten},
+        {QStringLiteral("luminize"),         QPainter::CompositionMode_SourceOver},
+        {QStringLiteral("multiply"),         QPainter::CompositionMode_Multiply},
+        {QStringLiteral("overlay"),          QPainter::CompositionMode_Overlay},
+        {QStringLiteral("saturation"),       QPainter::CompositionMode_SourceOver},
+        {QStringLiteral("screen"),           QPainter::CompositionMode_Screen},
+        {QStringLiteral("soft_light_svg"),   QPainter::CompositionMode_SoftLight},
+        {QStringLiteral("transparencymask"), QPainter::CompositionMode_DestinationIn}
     };
     // clang-format on
 
     return table[compositeop];
 }
+
+/**
+ * Every <layers> element is treated as a group of layers and masks
+ */
+struct Mask;
+struct Layer;
+struct Group {
+    QList<Layer> layers = {};
+    QList<Mask> masks = {};
+};
+
+struct Mask {
+    QString fileName;
+    QString maskType;
+    int x = 0;
+    int y = 0;
+    bool visible = true;
+};
 
 struct Layer {
     QString fileName;
@@ -98,6 +117,8 @@ struct Layer {
     int y = 0;
     int opacity = 255;
     bool visible = true;
+    QList<Mask> masks = {};
+    Group childLayers = {}; // if Layer is a group
 };
 
 struct Document {
@@ -106,12 +127,40 @@ struct Document {
     QString backgroundColor;
     int width = 0;
     int height = 0;
-    QList<Layer> layers;
+    Group mainGroup;
 };
 
-QList<Layer> parseLayers(QXmlStreamReader &xml)
+Layer parseLayer(const QXmlStreamAttributes &attributes)
 {
-    QList<Layer> layers;
+    Layer layer;
+    layer.fileName = attributes.value(QStringLiteral("filename")).toString();
+    layer.layerType = attributes.value(QStringLiteral("nodetype")).toString();
+    layer.blendMode = attributes.value(QStringLiteral("compositeop")).toString();
+    layer.colorSpace = attributes.value(QStringLiteral("colorspacename")).toString();
+    layer.x = attributes.value(QStringLiteral("x")).toInt();
+    layer.y = attributes.value(QStringLiteral("y")).toInt();
+    layer.opacity = attributes.value(QStringLiteral("opacity")).toInt();
+    layer.visible = attributes.value(QStringLiteral("visible")) != QLatin1String("0");
+
+    return layer;
+}
+
+Mask parseMask(const QXmlStreamAttributes &attributes)
+{
+    Mask mask;
+    mask.fileName = attributes.value(QStringLiteral("filename")).toString() + QStringLiteral(".pixelselection");
+    mask.maskType = attributes.value(QStringLiteral("nodetype")).toString();
+    mask.x = attributes.value(QStringLiteral("x")).toInt();
+    mask.y = attributes.value(QStringLiteral("y")).toInt();
+    mask.visible = attributes.value(QStringLiteral("visible")) != QLatin1String("0");
+
+    return mask;
+}
+
+Group parseLayers(QXmlStreamReader &xml)
+{
+    Group group;
+    int currentLayer = -1;
 
     while (!xml.atEnd()) {
         auto tokenType = xml.readNext();
@@ -121,24 +170,32 @@ QList<Layer> parseLayers(QXmlStreamReader &xml)
         }
 
         if (xml.name() == QStringLiteral("layers") && tokenType == QXmlStreamReader::EndElement) {
-            return layers;
+            return group;
         } else if (xml.name() == QStringLiteral("layers") && tokenType == QXmlStreamReader::StartElement) {
-            layers.append(parseLayers(xml));
-
+            const Group childLayers = parseLayers(xml);
+            if (currentLayer >= 0) {
+                group.layers[currentLayer].childLayers = childLayers;
+            }
         } else if (xml.name() == QStringLiteral("layer") && tokenType == QXmlStreamReader::StartElement) {
-            const QXmlStreamAttributes attributes = xml.attributes();
-
-            Layer layer;
-            layer.fileName = attributes.value(QStringLiteral("filename")).toString();
-            layer.layerType = attributes.value(QStringLiteral("nodetype")).toString();
-            layer.blendMode = attributes.value(QStringLiteral("compositeop")).toString();
-            layer.colorSpace = attributes.value(QStringLiteral("colorspacename")).toString();
-            layer.x = attributes.value(QStringLiteral("x")).toInt();
-            layer.y = attributes.value(QStringLiteral("y")).toInt();
-            layer.opacity = attributes.value(QStringLiteral("opacity")).toInt();
-            layer.visible = attributes.value(QStringLiteral("visible")) != QLatin1String("0");
-
-            layers.append(layer);
+            const Layer layer = parseLayer(xml.attributes());
+            group.layers.append(layer);
+            currentLayer = group.layers.length() - 1;
+        } else if (xml.name() == QStringLiteral("masks") && tokenType == QXmlStreamReader::StartElement) {
+            // masks belong to a layer, loop until the end of the element, append to a layer
+            while (!xml.atEnd()) {
+                tokenType = xml.readNext();
+                if (xml.name() == QStringLiteral("masks") && tokenType == QXmlStreamReader::EndElement) {
+                    break;
+                }
+                if (xml.name() == QStringLiteral("mask") && tokenType == QXmlStreamReader::StartElement) {
+                    const Mask mask = parseMask(xml.attributes());
+                    group.layers[currentLayer].masks.append(mask);
+                }
+            }
+        } else if (xml.name() == QStringLiteral("mask") && tokenType == QXmlStreamReader::StartElement) {
+            // masks belong to a group, can just be appended to it
+            const Mask mask = parseMask(xml.attributes());
+            group.masks.append(mask);
         }
     }
     return {};
@@ -163,7 +220,7 @@ Document *parseMainDoc(QXmlStreamReader &xml)
             // parse layers
             if (xml.readNextStartElement()) {
                 if (xml.name() == QStringLiteral("layers")) {
-                    doc->layers = parseLayers(xml);
+                    doc->mainGroup = parseLayers(xml);
                 }
             }
 
@@ -181,15 +238,20 @@ Document *parseMainDoc(QXmlStreamReader &xml)
     return nullptr;
 }
 
-QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeight, int layerX, int layerY, QRgb defaultColor)
+/**
+ * Callback params:
+ * tile x position
+ * tile y position
+ * tile width
+ * tile height
+ * data to write to
+ */
+void readTiles(const QByteArray &data, const int expectedPixelSize, const std::function<void(int, int, int, int, const QByteArray &)> callback)
 {
-    QImage image(canvasWidth, canvasHeight, QImage::Format_ARGB32);
-    image.fill(defaultColor);
-
     int pos = 0;
     auto nextLine = [&]() {
-        const int end = layerData.indexOf('\n', pos);
-        const QByteArray line = layerData.mid(pos, end - pos);
+        const int end = data.indexOf('\n', pos);
+        const QByteArray line = data.mid(pos, end - pos);
         pos = end + 1;
         return line;
     };
@@ -200,6 +262,10 @@ QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeigh
     const int pixelSize = nextLine().mid(10).toInt();
     const int tileCount = nextLine().mid(5).toInt();
 
+    if (pixelSize != expectedPixelSize) {
+        return;
+    }
+
     const int pixelsPerTile = tileWidth * tileHeight;
     const int bytesPerTile = pixelsPerTile * 4;
 
@@ -209,8 +275,8 @@ QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeigh
         const int tileY = tileInfo[1].toInt();
         const int blockSize = tileInfo[3].toInt();
 
-        const quint8 isCompressed = quint8(layerData[pos]);
-        const quint8 *payload = reinterpret_cast<const quint8 *>(layerData.constData()) + pos + 1;
+        const quint8 isCompressed = quint8(data[pos]);
+        const quint8 *payload = reinterpret_cast<const quint8 *>(data.constData()) + pos + 1;
         pos += blockSize;
 
         QByteArray pixels(bytesPerTile, 0);
@@ -222,12 +288,21 @@ QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeigh
             lzfExpand(payload, blockSize - 1, reinterpret_cast<quint8 *>(planar.data()));
 
             for (int pixel = 0; pixel < pixelsPerTile; ++pixel) {
-                for (int channel = 0; channel < 4; ++channel) {
-                    pixels[pixel * 4 + channel] = planar[channel * pixelsPerTile + pixel];
+                for (int channel = 0; channel < pixelSize; ++channel) {
+                    pixels[pixel * pixelSize + channel] = planar[channel * pixelsPerTile + pixel];
                 }
             }
         }
+        callback(tileX, tileY, tileWidth, tileHeight, pixels);
+    }
+}
 
+QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeight, int layerX, int layerY, QRgb defaultColor)
+{
+    QImage image(canvasWidth, canvasHeight, QImage::Format_ARGB32);
+    image.fill(defaultColor);
+
+    readTiles(layerData, 4, [&](int tileX, int tileY, int tileWidth, int tileHeight, const QByteArray &pixels) {
         for (int row = 0; row < tileHeight; ++row) {
             for (int col = 0; col < tileWidth; ++col) {
                 const int x = layerX + tileX + col;
@@ -239,9 +314,186 @@ QImage decodeLayer(const QByteArray &layerData, int canvasWidth, int canvasHeigh
                 image.setPixel(x, y, qRgba(p[2], p[1], p[0], p[3]));
             }
         }
-    }
+    });
 
     return image;
+}
+
+QImage decodeMask(const QByteArray &maskData, int canvasWidth, int canvasHeight, int layerX, int layerY, quint8 defaultColor)
+{
+    QImage mask(canvasWidth, canvasHeight, QImage::Format_Alpha8);
+    mask.fill(defaultColor);
+
+    readTiles(maskData, 1, [&](int tileX, int tileY, int tileWidth, int tileHeight, const QByteArray &pixels) {
+        for (int row = 0; row < tileHeight; ++row) {
+            for (int col = 0; col < tileWidth; ++col) {
+                const int x = layerX + tileX + col;
+                const int y = layerY + tileY + row;
+                if (x < 0 || y < 0 || x >= canvasWidth || y >= canvasHeight) {
+                    continue;
+                }
+                mask.scanLine(y)[x] = pixels[row * tileWidth + col];
+            }
+        }
+    });
+
+    mask.save(QStringLiteral("/tmp/mask.png"));
+
+    return mask;
+}
+
+QByteArray extractDataFromLayerFile(const QString &fileName, const KArchiveDirectory *layersFolder, QByteArray &defaultPixelData)
+{
+    const KArchiveEntry *layer = static_cast<const KArchiveDirectory *>(layersFolder)->entry(fileName);
+    if (!layer) {
+        qCWarning(LOG_KRZPLUGIN) << "Layers folder could not be found, file may be corrupt";
+        return {};
+    }
+    const KZipFileEntry *zipLayer = static_cast<const KZipFileEntry *>(layer);
+    if (!zipLayer) {
+        qCWarning(LOG_KRZPLUGIN) << fileName << "is not counted as an entry in the zip archive.";
+        return {};
+    }
+
+    const KArchiveEntry *defaultPixel = layersFolder->entry(fileName + QStringLiteral(".defaultpixel"));
+    if (!defaultPixel) {
+        qCWarning(LOG_KRZPLUGIN) << ".defaultpixel entry could not be found for:" << fileName << ", file may be corrupt";
+        defaultPixelData.clear();
+    }
+    const KZipFileEntry *defaultPixelFile = static_cast<const KZipFileEntry *>(defaultPixel);
+    if (!defaultPixelFile) {
+        qCWarning(LOG_KRZPLUGIN) << fileName << ".defaultpixel is not counted as an entry in the zip archive.";
+        defaultPixelData.clear();
+    }
+
+    defaultPixelData = defaultPixelFile->data();
+    return zipLayer->data();
+}
+
+bool drawGroup(QPainter &painter, const Group &group, const KArchiveDirectory *layersFolder, bool isSubLayer = false);
+bool drawMasks(QPainter &painter, const QList<Mask> &masks, const KArchiveDirectory *layersFolder);
+
+bool drawLayers(QPainter &painter, const QList<Layer> &layers, const KArchiveDirectory *layersFolder)
+{
+    int width = painter.device()->width();
+    int height = painter.device()->height();
+
+    for (int i = layers.length() - 1; i >= 0; --i) {
+        const Layer &currentLayer = layers[i];
+
+        if (!currentLayer.visible) {
+            continue;
+        }
+
+        // A group can only have masks. If a layer has anything at all in childlayers, it has childlayers
+        bool hasSubLayers = (!currentLayer.childLayers.layers.isEmpty() || !currentLayer.childLayers.masks.isEmpty());
+        if (hasSubLayers) {
+            QImage groupImage(width, height, QImage::Format_RGBA64_Premultiplied);
+            if (groupImage.isNull()) {
+                qCCritical(LOG_KRZPLUGIN) << "Problem constructing groupImage in drawLayers: isNull() is true";
+                return false;
+            }
+            groupImage.fill(Qt::transparent);
+            {
+                QPainter groupPainter(&groupImage);
+                if (!drawGroup(groupPainter, currentLayer.childLayers, layersFolder)) {
+                    qCCritical(LOG_KRZPLUGIN) << "Problem painting sublayers from" << currentLayer.fileName;
+                    return false;
+                }
+            }
+            painter.setOpacity(currentLayer.opacity / 255.0);
+            painter.setCompositionMode(layerCompositionMode(currentLayer.blendMode));
+            painter.drawImage(0, 0, groupImage);
+            continue;
+        }
+
+        QImage layerImage;
+        QByteArray defaultPixelData;
+        const QByteArray layerFileData = extractDataFromLayerFile(currentLayer.fileName, layersFolder, defaultPixelData);
+        if (layerFileData.isEmpty()) {
+            qCCritical(LOG_KRZPLUGIN) << "layer file" << currentLayer.fileName << "has no data";
+            return false;
+        }
+        if (defaultPixelData.isEmpty()) {
+            qCWarning(LOG_KRZPLUGIN) << "Default pixel file is empty";
+            return false;
+        } else if (defaultPixelData.size() != 4) {
+            qCWarning(LOG_KRZPLUGIN) << "Default pixel data for paintlayers has to be 4 bytes but is" << defaultPixelData.size() << "bytes";
+            return false;
+        }
+
+        if (currentLayer.layerType == QStringLiteral("paintlayer")) {
+            QRgb defaultColor = qRgba(quint8(defaultPixelData[2]), quint8(defaultPixelData[1]), quint8(defaultPixelData[0]), quint8(defaultPixelData[3]));
+            layerImage = decodeLayer(layerFileData, width, height, currentLayer.x, currentLayer.y, defaultColor);
+            QPainter layerPainter(&layerImage);
+            if (!drawMasks(layerPainter, currentLayer.masks, layersFolder)) {
+                return false;
+            }
+        } else {
+            qCWarning(LOG_KRZPLUGIN) << "Layer types outside of groups, paintlayers and transparency masks not supported";
+        }
+
+        painter.setOpacity(currentLayer.opacity / 255.0);
+        painter.setCompositionMode(layerCompositionMode(currentLayer.blendMode));
+        painter.drawImage(0, 0, layerImage);
+    }
+    return true;
+}
+
+bool drawMasks(QPainter &painter, const QList<Mask> &masks, const KArchiveDirectory *layersFolder)
+{
+    int width = painter.device()->width();
+    int height = painter.device()->height();
+
+    for (int i = masks.length() - 1; i >= 0; --i) {
+        const Mask &currentMask = masks[i];
+
+        if (!currentMask.visible || currentMask.maskType == QStringLiteral("selectionmask")) {
+            // selection masks or invisible masks do not change the image, safe to ignore
+            continue;
+        } else if (currentMask.maskType == QStringLiteral("transparencymask")) {
+            QByteArray defaultPixelData;
+            const QByteArray maskFileData = extractDataFromLayerFile(currentMask.fileName, layersFolder, defaultPixelData);
+            if (maskFileData.isEmpty()) {
+                qCCritical(LOG_KRZPLUGIN) << "mask file" << currentMask.fileName << "has no data";
+                return false;
+            }
+            if (defaultPixelData.isEmpty()) {
+                qCWarning(LOG_KRZPLUGIN) << "Default pixel file is empty";
+                return false;
+            } else if (defaultPixelData.size() != 1) {
+                qCWarning(LOG_KRZPLUGIN) << "Default pixel data for transparency masks has to be 1 byte but is" << defaultPixelData.size() << "bytes";
+                return false;
+            }
+
+            quint8 defaultValue = defaultPixelData[0];
+            const QImage maskImage = decodeMask(maskFileData, width, height, currentMask.x, currentMask.y, defaultValue);
+
+            painter.setOpacity(1.0);
+            painter.setCompositionMode(layerCompositionMode(currentMask.maskType));
+            painter.drawImage(0, 0, maskImage);
+        }
+    }
+
+    return true;
+}
+
+bool drawGroup(QPainter &painter, const Group &group, const KArchiveDirectory *layersFolder, bool isSubLayer)
+{
+    if (group.layers.isEmpty() && !isSubLayer) {
+        qCCritical(LOG_KRZPLUGIN) << "No layers in the file. File may be corrupt.";
+        return false;
+    }
+
+    if (!drawLayers(painter, group.layers, layersFolder)) {
+        return false;
+    }
+
+    if (!drawMasks(painter, group.masks, layersFolder)) {
+        return false;
+    }
+
+    return true;
 }
 
 KrzHandler::KrzHandler()
@@ -299,46 +551,10 @@ bool KrzHandler::read(QImage *image)
     canvas.fill(Qt::transparent);
     QPainter painter(&canvas);
 
-    for (int i = doc->layers.length() - 1; i >= 0; --i) {
-        if (doc->layers[i].layerType == QStringLiteral("grouplayer")) {
-            continue;
-        }
-
-        if (!doc->layers[i].visible) {
-            continue;
-        }
-
-        const KArchiveEntry *layer = static_cast<const KArchiveDirectory *>(layersFolder)->entry(doc->layers[i].fileName);
-        if (!layer) {
-            qCWarning(LOG_KRZPLUGIN) << doc->layers[i].fileName << "not found, skipping.";
-            continue;
-        }
-
-        const KZipFileEntry *zipLayer = static_cast<const KZipFileEntry *>(layer);
-        if (!zipLayer) {
-            qCWarning(LOG_KRZPLUGIN) << doc->layers[i].fileName << "is not counted as an entry in the zip archive.";
-            return false;
-        }
-
-        QRgb defaultColor = qRgba(0, 0, 0, 0);
-        const KArchiveEntry *defaultPixel =
-            static_cast<const KArchiveDirectory *>(layersFolder)->entry(doc->layers[i].fileName + QStringLiteral(".defaultpixel"));
-        if (defaultPixel) {
-            const QByteArray defaultPixelData = static_cast<const KZipFileEntry *>(defaultPixel)->data();
-            if (defaultPixelData.size() == 4) {
-                defaultColor = qRgba(quint8(defaultPixelData[2]), quint8(defaultPixelData[1]), quint8(defaultPixelData[0]), quint8(defaultPixelData[3]));
-            } else {
-                qCWarning(LOG_KRZPLUGIN) << "Default pixel data is bigger than 4 bytes";
-            }
-        } else {
-            qCWarning(LOG_KRZPLUGIN) << "Default pixel file not found";
-        }
-
-        QImage layerImage = decodeLayer(zipLayer->data(), doc->width, doc->height, doc->layers[i].x, doc->layers[i].y, defaultColor);
-        painter.setOpacity(doc->layers[i].opacity / 255.0);
-        painter.setCompositionMode(layerCompositionMode(doc->layers[i].blendMode));
-        painter.drawImage(0, 0, layerImage);
+    if (!drawGroup(painter, doc->mainGroup, static_cast<const KArchiveDirectory *>(layersFolder))) {
+        return false;
     }
+    painter.end();
 
     QImage result = canvas.convertToFormat(QImage::Format_ARGB32);
     const KArchiveEntry *annotationsFolder = static_cast<const KArchiveDirectory *>(mainFolder)->entry(QStringLiteral("annotations"));
