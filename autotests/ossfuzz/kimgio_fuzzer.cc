@@ -67,6 +67,9 @@
 #elif defined KIMG_FUZZER_kra
 #include "kra_p.h"
 #define HANDLER KraHandler
+#elif defined KIMG_FUZZER_krz
+#include "krz_p.h"
+#define HANDLER KrzHandler
 #elif defined KIMG_FUZZER_pcx
 #include "pcx_p.h"
 #define HANDLER PCXHandler

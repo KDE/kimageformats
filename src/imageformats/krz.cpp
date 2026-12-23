@@ -26,24 +26,40 @@ Q_LOGGING_CATEGORY(LOG_KRZPLUGIN, "kf.imageformats.plugins.krz", QtWarningMsg)
 
 #define KRZ_MAGIC QByteArrayView("application/x-krita")
 
-void lzfExpand(const quint8 *in, int inSize, quint8 *out)
+bool lzfExpand(const quint8 *in, const int inSize, quint8 *out, const int outSize)
 {
-    const quint8 *inEnd = in + inSize;
+    if (!in || !out || inSize < 0 || outSize < 0) {
+        return false;
+    }
+
+    const quint8 *const inEnd = in + inSize;
+    quint8 *const outStart = out;
+    quint8 *const outEnd = out + outSize;
     while (in < inEnd) {
-        quint32 control = *in++;
+        const quint32 control = *in++;
 
         if (control < 32) {
             const int count = control + 1;
+            if (inEnd - in < count || outEnd - out < count) {
+                return false;
+            }
             std::memcpy(out, in, count);
             in += count;
             out += count;
         } else {
             int count = control >> 5;
             if (count == 7) {
+                if (in >= inEnd) {
+                    return false;
+                }
                 count += *in++;
             }
             count += 2;
             const int distance = ((control & 0x1f) << 8) + *in++ + 1;
+
+            if (out - outStart < distance || outEnd - out < count) {
+                return false;
+            }
 
             for (int i = 0; i < count; ++i) {
                 out[i] = out[i - distance];
@@ -51,6 +67,7 @@ void lzfExpand(const quint8 *in, int inSize, quint8 *out)
             out += count;
         }
     }
+    return true;
 }
 
 QPainter::CompositionMode layerCompositionMode(const QString &compositeop)
@@ -262,6 +279,14 @@ void readTiles(const QByteArray &data, const int expectedPixelSize, const std::f
     const int pixelSize = nextLine().mid(10).toInt();
     const int tileCount = nextLine().mid(5).toInt();
 
+    if (tileWidth <= 0 || tileHeight <= 0 || pixelSize <= 0) {
+        return;
+    }
+
+    if (tileWidth > INT_MAX / tileHeight) {
+        return;
+    }
+
     if (pixelSize != expectedPixelSize) {
         return;
     }
@@ -269,11 +294,22 @@ void readTiles(const QByteArray &data, const int expectedPixelSize, const std::f
     const int pixelsPerTile = tileWidth * tileHeight;
     const int bytesPerTile = pixelsPerTile * 4;
 
+    if (pixelsPerTile > INT_MAX / 4) {
+        return;
+    }
+
     for (int tile = 0; tile < tileCount; ++tile) {
         const QList<QByteArray> tileInfo = nextLine().split(',');
+        if (tileInfo.size() < 4) {
+            return;
+        }
+
         const int tileX = tileInfo[0].toInt();
         const int tileY = tileInfo[1].toInt();
         const int blockSize = tileInfo[3].toInt();
+        if (blockSize <= 0 || pos < 0 || blockSize > data.size() - pos) {
+            return;
+        }
 
         const quint8 isCompressed = quint8(data[pos]);
         const quint8 *payload = reinterpret_cast<const quint8 *>(data.constData()) + pos + 1;
@@ -282,10 +318,16 @@ void readTiles(const QByteArray &data, const int expectedPixelSize, const std::f
         QByteArray pixels(bytesPerTile, 0);
         if (isCompressed == 0) {
             // File is somehow not compressed
+            if (blockSize - 1 < bytesPerTile) {
+                return;
+            }
+
             std::memcpy(pixels.data(), payload, bytesPerTile);
         } else {
             QByteArray planar(bytesPerTile, 0);
-            lzfExpand(payload, blockSize - 1, reinterpret_cast<quint8 *>(planar.data()));
+            if (!lzfExpand(payload, blockSize - 1, reinterpret_cast<quint8 *>(planar.data()), planar.size())) {
+                return;
+            }
 
             for (int pixel = 0; pixel < pixelsPerTile; ++pixel) {
                 for (int channel = 0; channel < pixelSize; ++channel) {
