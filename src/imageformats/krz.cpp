@@ -6,6 +6,7 @@
 */
 
 #include "krz_p.h"
+#include "util_p.h"
 
 #include <kzip.h>
 
@@ -233,6 +234,11 @@ Document *parseMainDoc(QXmlStreamReader &xml)
             doc->colorSpace = attributes.value(QStringLiteral("colorspacename")).toString();
             doc->width = attributes.value(QStringLiteral("width")).toInt();
             doc->height = attributes.value(QStringLiteral("height")).toInt();
+
+            if (doc->width > KIF_LARGE_IMAGE_PIXEL_LIMIT || doc->height > KIF_LARGE_IMAGE_PIXEL_LIMIT) {
+                qCCritical(LOG_KRZPLUGIN) << "Image exceeds maximum proportions.";
+                return nullptr;
+            }
 
             // parse layers
             if (xml.readNextStartElement()) {
