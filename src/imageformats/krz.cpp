@@ -496,38 +496,6 @@ bool drawGroup(QPainter &painter, const Group &group, const KArchiveDirectory *l
     return true;
 }
 
-// if regular extraction from xml does not work, we can return the preview.png as a fallback
-bool extractFallbackImage(QImage *const image, KZip *const archive)
-{
-    if (!archive) {
-        qCCritical(LOG_KRZPLUGIN) << "No image to extract from.";
-        return false;
-    }
-    if (!image) {
-        qCCritical(LOG_KRZPLUGIN) << "No image to write to.";
-        return false;
-    }
-
-    if (!archive->isOpen()) {
-        if (!archive->open(QIODevice::ReadOnly)) {
-            return false;
-        }
-    }
-
-    const KArchiveEntry *previewEntry = archive->directory()->entry(QStringLiteral("preview.png"));
-    if (!previewEntry || !previewEntry->isFile()) {
-        qCCritical(LOG_KRZPLUGIN) << "Fallback image not found in underlying zip archive.";
-        return false;
-    }
-    const KZipFileEntry *previewZipEntry = static_cast<const KZipFileEntry *>(previewEntry);
-    if (!image->loadFromData(previewZipEntry->data())) {
-        qCCritical(LOG_KRZPLUGIN) << "Invalid preview.png image.";
-        return false;
-    }
-
-    return true;
-}
-
 KrzHandler::KrzHandler()
 {
 }
@@ -543,6 +511,8 @@ bool KrzHandler::canRead() const
 
 bool KrzHandler::read(QImage *image)
 {
+    Q_UNUSED(image);
+
     KZip zip(device());
     if (!zip.open(QIODevice::ReadOnly)) {
         return false;
@@ -551,7 +521,7 @@ bool KrzHandler::read(QImage *image)
     // reading the image
     const KArchiveEntry *entry = zip.directory()->entry(QStringLiteral("maindoc.xml"));
     if (!entry || !entry->isFile()) {
-        return extractFallbackImage(image, &zip);
+        return false;
     }
 
     const KZipFileEntry *fileZipEntry = static_cast<const KZipFileEntry *>(entry);
@@ -559,30 +529,30 @@ bool KrzHandler::read(QImage *image)
     std::unique_ptr<Document> doc(parseMainDoc(xml));
 
     if (!doc) {
-        return extractFallbackImage(image, &zip);
+        return false;
     }
 
     const KArchiveEntry *mainFolder = zip.directory()->entry(doc->name);
     if (!mainFolder || !mainFolder->isDirectory()) {
         qCCritical(LOG_KRZPLUGIN) << "No main Folder in the file. File may be corrupt.";
-        return extractFallbackImage(image, &zip);
+        return false;
     }
 
     const KArchiveEntry *layersFolder = static_cast<const KArchiveDirectory *>(mainFolder)->entry(QStringLiteral("layers"));
     if (!layersFolder || !layersFolder->isDirectory()) {
         qCCritical(LOG_KRZPLUGIN) << "No layers Folder present. File may be corrupt.";
-        return extractFallbackImage(image, &zip);
+        return false;
     }
 
     QImage canvas(doc->width, doc->height, QImage::Format_RGBA64_Premultiplied);
     if (canvas.isNull()) {
-        return extractFallbackImage(image, &zip);
+        return false;
     }
     canvas.fill(Qt::transparent);
     QPainter painter(&canvas);
 
     if (!drawGroup(painter, doc->mainGroup, static_cast<const KArchiveDirectory *>(layersFolder))) {
-        return extractFallbackImage(image, &zip);
+        return false;
     }
     painter.end();
 
