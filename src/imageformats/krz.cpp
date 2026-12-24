@@ -85,7 +85,7 @@ QPainter::CompositionMode layerCompositionMode(const QString &compositeop)
     }
 
     // clang-format off
-    QMap<QString, QPainter::CompositionMode> table {
+    static const QMap<QString, QPainter::CompositionMode> table {
         {QStringLiteral("normal"),           QPainter::CompositionMode_SourceOver},
         {QStringLiteral("add"),              QPainter::CompositionMode_Plus},
         {QStringLiteral("burn"),             QPainter::CompositionMode_ColorBurn},
@@ -385,8 +385,6 @@ QImage decodeMask(const QByteArray &maskData, int canvasWidth, int canvasHeight,
         }
     });
 
-    mask.save(QStringLiteral("/tmp/mask.png"));
-
     return mask;
 }
 
@@ -404,17 +402,12 @@ QByteArray extractDataFromLayerFile(const QString &fileName, const KArchiveDirec
     }
 
     const KArchiveEntry *defaultPixel = layersFolder->entry(fileName + QStringLiteral(".defaultpixel"));
-    if (!defaultPixel) {
+    if (defaultPixel) {
+        defaultPixelData = static_cast<const KZipFileEntry *>(defaultPixel)->data();
+    } else {
         qCWarning(LOG_KRZPLUGIN) << ".defaultpixel entry could not be found for:" << fileName << ", file may be corrupt";
         defaultPixelData.clear();
     }
-    const KZipFileEntry *defaultPixelFile = static_cast<const KZipFileEntry *>(defaultPixel);
-    if (!defaultPixelFile) {
-        qCWarning(LOG_KRZPLUGIN) << fileName << ".defaultpixel is not counted as an entry in the zip archive.";
-        defaultPixelData.clear();
-    }
-
-    defaultPixelData = defaultPixelFile->data();
     return zipLayer->data();
 }
 
