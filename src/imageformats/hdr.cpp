@@ -284,9 +284,9 @@ void RGBE_To_QRgbLine(uchar *image, float_T *scanline, const Header& h)
         float v;
         int e = qBound(-31, int(image[3]) - 128, 31);
         if (e > 0) {
-            v = float(1 << e);
+            v = float(1u << e);
         } else {
-            v = 1.0f / float(1 << -e);
+            v = 1.0f / float(1u << -e);
         }
 
         auto j4 = j * 4;
