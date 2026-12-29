@@ -1,13 +1,11 @@
-// SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
-
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QImage>
 #include <QImageReader>
 #include <QTest>
+#include <QtNumeric>
 
 #include <cmath>
-
 class HdrTests : public QObject
 {
     Q_OBJECT
@@ -68,7 +66,7 @@ private Q_SLOTS:
 
             QVERIFY(std::isfinite(pixel[c]));
             QVERIFY(pixel[c] > 0.0f);
-            QVERIFY(std::abs(pixel[c] - expected) <= std::abs(expected) * 1e-6);
+            QVERIFY(qFuzzyCompare(pixel[c], static_cast<float>(expected)));
         }
 
         QCOMPARE(pixel[3], 1.0f);
