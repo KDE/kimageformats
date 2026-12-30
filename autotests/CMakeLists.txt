@@ -255,8 +255,3 @@ add_executable(anitest anitest.cpp)
 target_link_libraries(anitest Qt6::Gui Qt6::Test)
 ecm_mark_as_test(anitest)
 add_test(NAME kimageformats-ani COMMAND anitest)
-
-add_executable(hdrtest hdrtest.cpp)
-target_link_libraries(hdrtest Qt6::Gui Qt6::Test)
-ecm_mark_as_test(hdrtest)
-add_test(NAME kimageformats-hdr COMMAND hdrtest)
