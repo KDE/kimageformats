@@ -1821,7 +1821,7 @@ public:
         Rgb128 = 0x0200, /**< 16-byte 128 bit ARGB (4x 32 bit float) */
 
         HasAlpha = (1 << 30), /**< set if A is meaningful */
-        HasInvAlpha = (1 << 31) /**< set if A is meaningful but inversed (A = 255 - alpha) */
+        HasInvAlpha = (1u << 31) /**< set if A is meaningful but inversed (A = 255 - alpha) */
     };
     Q_DECLARE_FLAGS(BitmapTypes, BitmapType)
 
