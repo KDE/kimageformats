@@ -84,7 +84,6 @@ QJpegXLHandler::QJpegXLHandler()
     , m_cmyk_channel_id(0)
     , m_alpha_channel_id(0)
     , m_input_image_format(QImage::Format_Invalid)
-    , m_target_image_format(QImage::Format_Invalid)
     , m_maxBytes(size_t(QImageReader::allocationLimit()) * 1024 * 1024)
 {
 }
@@ -313,38 +312,26 @@ bool QJpegXLHandler::countALLFrames()
         if (is_gray) {
             m_input_pixel_format.num_channels = 1;
             m_input_pixel_format.data_type = JXL_TYPE_UINT16;
-            m_input_image_format = m_target_image_format = QImage::Format_Grayscale16;
+            m_input_image_format = QImage::Format_Grayscale16;
         } else if (m_basicinfo.bits_per_sample > 16 && is_fp) {
             m_input_pixel_format.data_type = JXL_TYPE_FLOAT;
-            m_input_image_format = QImage::Format_RGBA32FPx4;
-            if (loadalpha)
-                m_target_image_format = QImage::Format_RGBA32FPx4;
-            else
-                m_target_image_format = QImage::Format_RGBX32FPx4;
+            m_input_image_format = loadalpha ? QImage::Format_RGBA32FPx4 : QImage::Format_RGBX32FPx4;
         } else {
             m_input_pixel_format.data_type = is_fp ? JXL_TYPE_FLOAT16 : JXL_TYPE_UINT16;
-            m_input_image_format = is_fp ? QImage::Format_RGBA16FPx4 : QImage::Format_RGBA64;
             if (loadalpha)
-                m_target_image_format = is_fp ? QImage::Format_RGBA16FPx4 : QImage::Format_RGBA64;
+                m_input_image_format = is_fp ? QImage::Format_RGBA16FPx4 : QImage::Format_RGBA64;
             else
-                m_target_image_format = is_fp ? QImage::Format_RGBX16FPx4 : QImage::Format_RGBX64;
+                m_input_image_format = is_fp ? QImage::Format_RGBX16FPx4 : QImage::Format_RGBX64;
         }
     } else { // 8bit depth
         m_input_pixel_format.data_type = JXL_TYPE_UINT8;
 
         if (is_gray) {
             m_input_pixel_format.num_channels = 1;
-            m_input_image_format = m_target_image_format = QImage::Format_Grayscale8;
+            m_input_image_format = QImage::Format_Grayscale8;
         } else {
-            if (loadalpha) {
-                m_input_pixel_format.num_channels = 4;
-                m_input_image_format = QImage::Format_RGBA8888;
-                m_target_image_format = QImage::Format_ARGB32;
-            } else {
-                m_input_pixel_format.num_channels = 3;
-                m_input_image_format = QImage::Format_RGB888;
-                m_target_image_format = QImage::Format_RGB32;
-            }
+            m_input_pixel_format.num_channels = 4;
+            m_input_image_format = loadalpha ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888;
         }
     }
 
@@ -797,8 +784,8 @@ bool QJpegXLHandler::decode_one_frame()
             return false;
         }
 
-        if (m_target_image_format != m_input_image_format) {
-            m_current_image.convertTo(m_target_image_format);
+        if (m_input_image_format == QImage::Format_RGBX8888) {
+            m_current_image.convertTo(QImage::Format_RGB32);
         }
     }
 
@@ -846,7 +833,7 @@ bool QJpegXLHandler::read(QImage *image)
         quint32 ver = JxlDecoderVersion();
         int maj = ver / 1000000;
         int min = (ver % 1000000) / 1000;
-        int pat = ver  % 1000;
+        int pat = ver % 1000;
         m_current_image.setText(QStringLiteral(META_KEY_LIBRARY), QStringLiteral("LibJXL %1.%2.%3").arg(maj).arg(min).arg(pat));
 #endif
         *image = m_current_image;

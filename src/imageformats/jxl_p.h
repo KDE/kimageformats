@@ -85,7 +85,6 @@ private:
     QByteArray m_exif;
 
     QImage::Format m_input_image_format;
-    QImage::Format m_target_image_format;
 
     JxlPixelFormat m_input_pixel_format;
 
