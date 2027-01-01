@@ -328,8 +328,8 @@ bool QAVIFHandler::decode_one_frame()
         }
     }
 
-    QImage result = imageAlloc(m_decoder->image->width, m_decoder->image->height, resultformat);
-    if (result.isNull()) {
+    m_current_image = imageAlloc(m_decoder->image->width, m_decoder->image->height, resultformat);
+    if (m_current_image.isNull()) {
         qCWarning(LOG_AVIFPLUGIN, "Memory cannot be allocated");
         return false;
     }
@@ -479,8 +479,8 @@ bool QAVIFHandler::decode_one_frame()
         }
     }
 
-    rgb.rowBytes = result.bytesPerLine();
-    rgb.pixels = result.bits();
+    rgb.rowBytes = m_current_image.bytesPerLine();
+    rgb.pixels = m_current_image.bits();
 
     avifResult res = avifImageYUVToRGB(m_decoder->image, &rgb);
     if (res != AVIF_RESULT_OK) {
@@ -492,33 +492,33 @@ bool QAVIFHandler::decode_one_frame()
         if ((m_decoder->image->clap.widthD > 0) && (m_decoder->image->clap.heightD > 0) && (m_decoder->image->clap.horizOffD > 0)
             && (m_decoder->image->clap.vertOffD > 0)) {
             int new_width = (int)((double)(m_decoder->image->clap.widthN) / (m_decoder->image->clap.widthD) + 0.5);
-            if (new_width > result.width()) {
-                new_width = result.width();
+            if (new_width > m_current_image.width()) {
+                new_width = m_current_image.width();
             }
 
             int new_height = (int)((double)(m_decoder->image->clap.heightN) / (m_decoder->image->clap.heightD) + 0.5);
-            if (new_height > result.height()) {
-                new_height = result.height();
+            if (new_height > m_current_image.height()) {
+                new_height = m_current_image.height();
             }
 
             if (new_width > 0 && new_height > 0) {
-                int offx =
-                    ((double)((int32_t)m_decoder->image->clap.horizOffN)) / (m_decoder->image->clap.horizOffD) + (result.width() - new_width) / 2.0 + 0.5;
+                int offx = ((double)((int32_t)m_decoder->image->clap.horizOffN)) / (m_decoder->image->clap.horizOffD)
+                    + (m_current_image.width() - new_width) / 2.0 + 0.5;
                 if (offx < 0) {
                     offx = 0;
-                } else if (offx > (result.width() - new_width)) {
-                    offx = result.width() - new_width;
+                } else if (offx > (m_current_image.width() - new_width)) {
+                    offx = m_current_image.width() - new_width;
                 }
 
-                int offy =
-                    ((double)((int32_t)m_decoder->image->clap.vertOffN)) / (m_decoder->image->clap.vertOffD) + (result.height() - new_height) / 2.0 + 0.5;
+                int offy = ((double)((int32_t)m_decoder->image->clap.vertOffN)) / (m_decoder->image->clap.vertOffD)
+                    + (m_current_image.height() - new_height) / 2.0 + 0.5;
                 if (offy < 0) {
                     offy = 0;
-                } else if (offy > (result.height() - new_height)) {
-                    offy = result.height() - new_height;
+                } else if (offy > (m_current_image.height() - new_height)) {
+                    offy = m_current_image.height() - new_height;
                 }
 
-                result = result.copy(offx, offy, new_width, new_height);
+                m_current_image = m_current_image.copy(offx, offy, new_width, new_height);
             }
         }
 
@@ -532,15 +532,15 @@ bool QAVIFHandler::decode_one_frame()
         switch (m_decoder->image->irot.angle) {
         case 1:
             transform.rotate(-90);
-            result = result.transformed(transform);
+            m_current_image = m_current_image.transformed(transform);
             break;
         case 2:
             transform.rotate(180);
-            result = result.transformed(transform);
+            m_current_image = m_current_image.transformed(transform);
             break;
         case 3:
             transform.rotate(90);
-            result = result.transformed(transform);
+            m_current_image = m_current_image.transformed(transform);
             break;
         }
     }
@@ -548,18 +548,16 @@ bool QAVIFHandler::decode_one_frame()
     if (m_decoder->image->transformFlags & AVIF_TRANSFORM_IMIR) {
         switch (m_decoder->image->imir.axis) {
         case 0: // top-to-bottom
-            result = result.flipped(Qt::Vertical);
+            m_current_image.flip(Qt::Vertical);
             break;
         case 1: // left-to-right
-            result = result.flipped(Qt::Horizontal);
+            m_current_image.flip(Qt::Horizontal);
             break;
         }
     }
 
-    if (resultformat == result.format()) {
-        m_current_image = result;
-    } else {
-        m_current_image = result.convertToFormat(resultformat);
+    if (resultformat != m_current_image.format()) {
+        m_current_image.convertTo(resultformat);
     }
 
     m_current_image.setColorSpace(colorspace);
