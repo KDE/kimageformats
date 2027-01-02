@@ -169,6 +169,7 @@ HANDLER_TYPES="ani
         jxl
         jxr
         kra
+        krz
         pcx
         pfm
         pic

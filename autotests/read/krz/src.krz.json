@@ -1,0 +1,7 @@
+[
+    {
+        "fileName" : "src.png",
+        "fuzziness" : 1,
+        "description" : "Rounding differences from compositing the layers."
+    }
+]

@@ -19,7 +19,7 @@ The following image formats have read-only support:
 - Farbfeld (ff)
 - Gimp (xcf)
 - Interchange Format Files (iff, ilbm, lbm)
-- Krita (kra)
+- Krita (kra, krz)
 - OpenRaster (ora)
 - Pixar raster (pxr)
 - PlayStation graphics (tim)
@@ -274,6 +274,7 @@ limit depends on the format encoding).
 - JXL: 262,144 x 262,144 pixels, in any case no larger than 256 megapixels
 - JXR: 300,000 x 300,000 pixels, in any case no larger than 4 GB
 - KRA: same size as Qt's PNG plugin
+- KRZ: 300,000 x 300,000 pixels
 - ORA: same size as Qt's PNG plugin
 - PCX: 65,535 x 65,535 pixels
 - PFM: 300,000 x 300,000 pixels
@@ -516,6 +517,15 @@ plugin:
 Both KRA and ORA formats are ZIP archives containing image data. Specifically,
 the rendered PNG image is saved in the root directory: the plugin reads this
 image.
+
+### The KRZ plugin
+
+KRZ, just like KRA is a ZIP archive. It does not feature a rendered image however.
+The plugin attempts to reassemble the image from an xml file inside the ZIP archive.
+Due to the amount of features in Krita, the plugin is limited to:
+- Paint Layers (aside from color, divide, luminize and saturation blend modes)
+- Transparency Masks
+- Selection Masks (these are skipped due to not changing the image)
 
 ### The PSD plugin
 
